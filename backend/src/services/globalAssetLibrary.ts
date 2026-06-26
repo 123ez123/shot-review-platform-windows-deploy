@@ -176,6 +176,7 @@ function filterItems(items: GlobalAssetItem[], input: { category?: string; q?: s
   const category = input.category ? normalizeCategory(input.category, 'reference') : undefined
   const q = input.q?.trim().toLowerCase()
   return items
+    .filter((item) => !item.deleted_at)
     .filter((item) => !category || item.category === category)
     .filter((item) => {
       if (!q) return true
@@ -318,11 +319,15 @@ export async function updateGlobalAsset(assetId: string, patch: {
 export async function deleteGlobalAsset(assetId: string) {
   return enqueueWrite(async () => {
     const index = await readIndex()
-    const target = index.items.find((item) => item.id === assetId)
-    if (!target) return null
-    index.items = index.items.filter((item) => item.id !== assetId)
+    const idx = index.items.findIndex((item) => item.id === assetId && !item.deleted_at)
+    if (idx < 0) return null
+    const target = {
+      ...index.items[idx],
+      deleted_at: nowIso(),
+      updated_at: nowIso(),
+    }
+    index.items[idx] = target
     await writeIndex(index)
-    await fs.rm(path.join(filesRoot(), target.category, target.filename), { force: true })
     return target
   })
 }
@@ -331,7 +336,7 @@ export async function resolveGlobalAssetPath(assetId: string, filename: string) 
   safeId(assetId, 'ASSET_ID')
   const safeFile = path.basename(filename)
   const index = await readIndex()
-  const item = index.items.find((candidate) => candidate.id === assetId && candidate.filename === safeFile)
+  const item = index.items.find((candidate) => !candidate.deleted_at && candidate.id === assetId && candidate.filename === safeFile)
   if (!item) throw new Error('ASSET_NOT_FOUND')
   const filePath = path.join(filesRoot(), item.category, safeFile)
   await fs.access(filePath)
@@ -342,7 +347,7 @@ export async function resolveGlobalAssetThumbnailPath(assetId: string, filename:
   safeId(assetId, 'ASSET_ID')
   const safeFile = path.basename(filename)
   const index = await readIndex()
-  const item = index.items.find((candidate) => candidate.id === assetId && candidate.thumbnail_filename === safeFile)
+  const item = index.items.find((candidate) => !candidate.deleted_at && candidate.id === assetId && candidate.thumbnail_filename === safeFile)
   if (!item) throw new Error('ASSET_THUMB_NOT_FOUND')
   const filePath = path.join(thumbsRoot(), safeFile)
   await fs.access(filePath)

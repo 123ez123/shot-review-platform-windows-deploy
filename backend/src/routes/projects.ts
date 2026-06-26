@@ -16,6 +16,7 @@ import {
   writeProject,
 } from '../services/fileStore.js'
 import { buildPromptGrids, findPromptGridSource, polishPromptGrid } from '../services/promptGridBuilder.js'
+import { listAuditEvents, recordAuditEvent } from '../services/auditLog.js'
 
 export async function projectsRoutes(fastify: FastifyInstance) {
   fastify.get('/projects', async (request, reply) => {
@@ -54,6 +55,12 @@ export async function projectsRoutes(fastify: FastifyInstance) {
     } catch {
       return reply.code(404).send({ error: 'NOT_FOUND', message: '项目不存在' })
     }
+  })
+
+  fastify.get<{ Params: { id: string }; Querystring: { limit?: string } }>('/projects/:id/activity', async (request, reply) => {
+    if (!requireUser(request, reply)) return reply
+    const limit = Number(request.query.limit)
+    return { events: await listAuditEvents({ project_id: request.params.id, limit: Number.isFinite(limit) ? limit : 20 }) }
   })
 
   fastify.get<{ Params: { id: string } }>('/projects/:id/prompt-grids', async (request, reply) => {
@@ -116,9 +123,12 @@ export async function projectsRoutes(fastify: FastifyInstance) {
   fastify.post<{ Params: { id: string; backupId: string } }>(
     '/projects/:id/backups/:backupId/restore',
     async (request, reply) => {
-      if (!requireRole(request, reply, ['admin'])) return reply
+      const user = requireRole(request, reply, ['admin'])
+      if (!user) return reply
       try {
-        return await restoreBackup(request.params.id, request.params.backupId)
+        const detail = await restoreBackup(request.params.id, request.params.backupId)
+        await recordAuditEvent({ user, project_id: request.params.id, action: 'restore', target_type: 'backup', target_id: request.params.backupId, summary: '恢复项目备份' })
+        return detail
       } catch {
         return reply.code(404).send({ error: 'NOT_FOUND', message: '备份不存在或已损坏' })
       }
@@ -138,7 +148,8 @@ export async function projectsRoutes(fastify: FastifyInstance) {
   fastify.patch<{ Params: { id: string }; Body: { script?: string; title?: string; worldview?: string } }>(
     '/projects/:id/script',
     async (request, reply) => {
-      if (!requireRole(request, reply, ['admin'])) return reply
+      const user = requireRole(request, reply, ['admin'])
+      if (!user) return reply
       try {
         const project = await readProject(request.params.id)
         if (request.body.title !== undefined) project.title = request.body.title.trim() || project.title
@@ -146,6 +157,7 @@ export async function projectsRoutes(fastify: FastifyInstance) {
         if (request.body.worldview !== undefined) project.worldview = request.body.worldview
         project.updated_at = new Date().toISOString()
         await writeProject(project)
+        await recordAuditEvent({ user, project_id: request.params.id, action: 'update', target_type: 'script', target_id: request.params.id, summary: '保存剧本/世界观' })
         return await readProjectDetail(request.params.id)
       } catch {
         return reply.code(404).send({ error: 'NOT_FOUND', message: '项目不存在' })
@@ -183,7 +195,8 @@ export async function projectsRoutes(fastify: FastifyInstance) {
   fastify.post<{ Params: { id: string }; Body: { script?: string; worldview?: string } }>(
     '/projects/:id/analyze-script',
     async (request, reply) => {
-      if (!requireRole(request, reply, ['admin'])) return reply
+      const user = requireRole(request, reply, ['admin'])
+      if (!user) return reply
       const script = request.body.script?.trim()
       if (!script) return reply.code(400).send({ error: 'INVALID_INPUT', message: '剧本不能为空' })
       try {
@@ -216,6 +229,7 @@ export async function projectsRoutes(fastify: FastifyInstance) {
         )
 
         const detail = await readProjectDetail(request.params.id)
+        await recordAuditEvent({ user, project_id: request.params.id, action: 'analyze', target_type: 'script', target_id: request.params.id, summary: `拆分剧本生成 ${detail.shots.length} 个镜头` })
         return {
           ...detail,
           review_result: review ?? undefined,
@@ -232,7 +246,8 @@ export async function projectsRoutes(fastify: FastifyInstance) {
   fastify.post<{ Params: { id: string }; Body: { script?: string; worldview?: string } }>(
     '/projects/:id/analyze-script-stream',
     async (request, reply) => {
-      if (!requireRole(request, reply, ['admin'])) return reply
+      const user = requireRole(request, reply, ['admin'])
+      if (!user) return reply
 
       const script = request.body.script?.trim()
       if (!script) return reply.code(400).send({ error: 'INVALID_INPUT', message: '剧本不能为空' })
@@ -297,6 +312,7 @@ export async function projectsRoutes(fastify: FastifyInstance) {
         )
 
         const detailResult = await readProjectDetail(request.params.id)
+        await recordAuditEvent({ user, project_id: request.params.id, action: 'analyze', target_type: 'script', target_id: request.params.id, summary: `拆分剧本生成 ${detailResult.shots.length} 个镜头` })
         send('done', {
           ...detailResult,
           review_result: review ?? undefined,

@@ -1,5 +1,5 @@
 import { api } from './client'
-import type { BackupSummary, DeletedProjectSummary, GlobalAssetCategory, GlobalAssetItem, KnowledgeNote, KnowledgeNoteBlock, KnowledgeNoteCategory, ProjectDetail, ProjectSummary, PromptGrid, ReviewStatus, Shot, User } from '../types'
+import type { AuditEvent, BackupSummary, DeletedProjectSummary, GlobalAssetCategory, GlobalAssetItem, KnowledgeNote, KnowledgeNoteBlock, KnowledgeNoteCategory, ProjectDetail, ProjectSummary, PromptGrid, ReviewStatus, Shot, User } from '../types'
 
 // ----- 提示词整体返回类型 -----
 export interface AllPrompts {
@@ -212,6 +212,11 @@ export async function getProject(projectId: string) {
   return res.data
 }
 
+export async function listProjectActivity(projectId: string, limit = 12) {
+  const res = await api.get<{ events: AuditEvent[] }>(`/projects/${projectId}/activity`, { params: { limit } })
+  return res.data.events
+}
+
 export async function getPromptGrids(projectId: string) {
   const res = await api.get<PromptGrid[]>(`/projects/${projectId}/prompt-grids`)
   return res.data
@@ -371,7 +376,7 @@ export async function createShot(projectId: string, input: Partial<Shot> & { aft
   return res.data
 }
 
-export async function updateShot(projectId: string, shotId: string, input: Partial<Shot> & { review_status?: ReviewStatus }) {
+export async function updateShot(projectId: string, shotId: string, input: Partial<Shot> & { review_status?: ReviewStatus; expected_updated_at?: string }) {
   const res = await api.patch<Shot>(`/projects/${projectId}/shots/${shotId}`, input)
   return res.data
 }

@@ -81,7 +81,13 @@ export function GlobalAssetLibrary({ role, currentProjectId, onClose }: GlobalAs
     enabled: Boolean(currentProjectId) && viewMode === 'episode',
   })
   const uploadMutation = useMutation({
-    mutationFn: (files: File[]) => uploadGlobalAssets({ files, category, name: uploadName, tags: uploadTags, description: uploadDescription }),
+    mutationFn: (input: { files: File[]; name?: string }) => uploadGlobalAssets({
+      files: input.files,
+      category,
+      name: input.name,
+      tags: uploadTags,
+      description: uploadDescription,
+    }),
     onSuccess: () => {
       setUploadName('')
       setUploadTags('')
@@ -122,7 +128,11 @@ export function GlobalAssetLibrary({ role, currentProjectId, onClose }: GlobalAs
 
   const handleFiles = (files?: FileList | File[]) => {
     const picked = Array.from(files ?? []).filter((file) => file.type.startsWith('image/') || file.type.startsWith('audio/'))
-    if (picked.length) uploadMutation.mutate(picked)
+    if (!picked.length) return
+    const autoName = picked.length === 1 ? assetNameFromFile(picked[0]) : ''
+    const nextName = uploadName.trim() || autoName
+    if (!uploadName.trim() && autoName) setUploadName(autoName)
+    uploadMutation.mutate({ files: picked, name: nextName })
   }
 
   const submitUpload = (event: FormEvent) => {
@@ -211,16 +221,21 @@ export function GlobalAssetLibrary({ role, currentProjectId, onClose }: GlobalAs
                 onDragLeave={() => setDragOver(false)}
                 onDrop={onDropUpload}
               >
-                <div>
+                <div className="asset-upload-copy">
                   <strong>上传到 {categoryLabel(category)}</strong>
                   <p>可以点按钮选择文件，也可以把图片或声音拖到这里。</p>
                 </div>
+                <button className="asset-upload-dropzone" type="submit" disabled={uploadMutation.isPending}>
+                  <UploadCloud size={30} />
+                  <span>{uploadMutation.isPending ? '上传中' : dragOver ? '松手上传' : '拖拽文件到这里'}</span>
+                  <small>也可以点击选择文件。单个文件会自动用文件名作为资产名称。</small>
+                </button>
                 <div className="asset-upload-fields">
                   <input value={uploadName} placeholder="名称（可空，默认用文件名）" onChange={(event) => setUploadName(event.target.value)} />
                   <input value={uploadTags} placeholder="标签，用逗号隔开" onChange={(event) => setUploadTags(event.target.value)} />
                   <input value={uploadDescription} placeholder="备注说明" onChange={(event) => setUploadDescription(event.target.value)} />
                 </div>
-                <button className="primary-button" type="submit" disabled={uploadMutation.isPending}>
+                <button className="primary-button asset-upload-legacy-button" type="submit" disabled={uploadMutation.isPending}>
                   <UploadCloud size={16} />
                   {uploadMutation.isPending ? '上传中' : '选择文件'}
                 </button>
@@ -299,6 +314,13 @@ export function GlobalAssetLibrary({ role, currentProjectId, onClose }: GlobalAs
 
 function categoryLabel(category: GlobalAssetCategory) {
   return categories.find((item) => item.value === category)?.label ?? category
+}
+
+function assetNameFromFile(file: File) {
+  return file.name
+    .replace(/\.[^.]+$/, '')
+    .replace(/[_-]+/g, ' ')
+    .trim()
 }
 
 function normalizeMatchText(value: string) {

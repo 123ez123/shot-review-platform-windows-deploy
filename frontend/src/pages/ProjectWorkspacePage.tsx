@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Clapperboard, DatabaseBackup, FileText, MessageSquareText, TableProperties, UploadCloud } from 'lucide-react'
+import { Clapperboard, DatabaseBackup, FileText, History, MessageSquareText, TableProperties, UploadCloud } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   approveShotVersion,
@@ -8,6 +8,7 @@ import {
   deleteShot,
   deleteShotVersion,
   getProject,
+  listProjectActivity,
   getPromptGrids,
   listBackups,
   me,
@@ -119,6 +120,7 @@ export function ProjectWorkspacePage() {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(defaultTab)
   const [preview, setPreview] = useState<{ src: string; title: string; items?: PreviewImageItem[]; index?: number }>()
   const [backupOpen, setBackupOpen] = useState(false)
+  const [activityOpen, setActivityOpen] = useState(false)
   const didApplyArtistDefault = useRef(false)
   const selectedShotId = useUiStore((state) => state.selectedShotId)
   const setSelectedShotId = useUiStore((state) => state.setSelectedShotId)
@@ -138,6 +140,11 @@ export function ProjectWorkspacePage() {
     queryKey: ['backups', projectId],
     queryFn: () => listBackups(projectId),
     enabled: Boolean(projectId) && backupOpen && user.data?.role === 'admin',
+  })
+  const activity = useQuery({
+    queryKey: ['project-activity', projectId],
+    queryFn: () => listProjectActivity(projectId, 12),
+    enabled: Boolean(projectId) && activityOpen,
   })
 
   const canReview = user.data?.role === 'admin' || user.data?.role === 'director'
@@ -166,7 +173,10 @@ export function ProjectWorkspacePage() {
     else setSearchParams({})
   }
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['project', projectId] })
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['project', projectId] })
+    queryClient.invalidateQueries({ queryKey: ['project-activity', projectId] })
+  }
   const createMutation = useMutation({
     mutationFn: (afterShot?: Shot) => createShot(projectId, {
       shot_code: nextShotCode(project.data?.shots ?? [], afterShot),
@@ -180,8 +190,11 @@ export function ProjectWorkspacePage() {
     },
   })
   const updateMutation = useMutation({
-    mutationFn: ({ shot, patch }: { shot: Shot; patch: Partial<Shot> }) => updateShot(projectId, shot.id, patch),
+    mutationFn: ({ shot, patch }: { shot: Shot; patch: Partial<Shot> }) => updateShot(projectId, shot.id, { ...patch, expected_updated_at: shot.updated_at }),
     onSuccess: invalidate,
+    onError: (error) => {
+      if (error.message.includes('别人更新')) invalidate()
+    },
   })
   const deleteMutation = useMutation({
     mutationFn: (shot: Shot) => deleteShot(projectId, shot.id),
@@ -282,6 +295,10 @@ export function ProjectWorkspacePage() {
             <Clapperboard size={16} />
             串联看
           </button>
+          <button className="secondary-button" onClick={() => setActivityOpen((open) => !open)}>
+            <History size={16} />
+            动态
+          </button>
           {user.data?.role === 'admin' && (
             <button className="secondary-button" onClick={() => setBackupOpen((open) => !open)}>
               <DatabaseBackup size={16} />
@@ -294,6 +311,23 @@ export function ProjectWorkspacePage() {
           </Link>
         </div>
       </div>
+
+      {activityOpen && (
+        <div className="activity-panel">
+          {activity.isLoading ? (
+            <span className="muted">读取动态中</span>
+          ) : activity.data?.length ? (
+            activity.data.map((event) => (
+              <div key={event.id} className="activity-item">
+                <span>{event.summary}</span>
+                <small>{event.actor_name} · {new Date(event.created_at).toLocaleString()}</small>
+              </div>
+            ))
+          ) : (
+            <span className="muted">暂无动态</span>
+          )}
+        </div>
+      )}
 
       {backupOpen && (
         <div className="backup-panel">

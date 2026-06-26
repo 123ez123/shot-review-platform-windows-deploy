@@ -95,6 +95,21 @@ export interface GlobalAssetItem {
   height?: number
   source?: string
   source_path?: string
+  deleted_at?: string
+  deleted_by?: string
+  deleted_by_id?: string
+}
+
+export interface AuditEvent {
+  id: string
+  project_id?: string
+  actor_id?: string
+  actor_name: string
+  action: string
+  target_type: string
+  target_id?: string
+  summary: string
+  created_at: string
 }
 
 export type ReviewStatus = 'todo' | 'submitted' | 'changes_requested' | 'approved'

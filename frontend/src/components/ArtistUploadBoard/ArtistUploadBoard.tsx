@@ -20,9 +20,9 @@ const statusText: Record<Shot['review_status'], string> = {
 }
 
 type UploadFilter = 'todo' | 'not_uploaded' | 'changes_requested' | 'submitted' | 'approved' | 'all'
-type MarkerColor = 'red' | 'yellow' | 'blue' | 'green' | 'purple'
+type MarkerColor = 'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'purple' | 'pink' | 'gray' | 'brown'
 
-const markerColors: MarkerColor[] = ['red', 'yellow', 'blue', 'green', 'purple']
+const markerColors: MarkerColor[] = ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'gray', 'brown']
 
 function formatPromptForReading(value: string) {
   return value.replace(/\s*【/g, '\n【').trim()

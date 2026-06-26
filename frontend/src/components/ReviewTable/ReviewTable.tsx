@@ -49,7 +49,7 @@ const columns = [
 
 type ColumnKey = typeof columns[number]['key']
 type ColumnWidths = Record<ColumnKey, number>
-type MarkerColor = 'red' | 'yellow' | 'blue' | 'green' | 'purple'
+type MarkerColor = 'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'purple' | 'pink' | 'gray' | 'brown'
 type ReviewFilter = 'all' | ReviewStatus | 'not_uploaded' | 'tier_s' | 'tier_a' | 'tier_b' | 'tier_c' | 'marker_any' | `marker_${MarkerColor}`
 type LongTextField = 'script_text' | 'description' | 'prompt' | 'director_note'
 type ToggleColumnKey = Exclude<ColumnKey, 'actions'>
@@ -71,11 +71,16 @@ interface MarkerMenuState {
 }
 
 const markerColors: Array<{ value: MarkerColor; label: string }> = [
-  { value: 'red', label: '红色' },
-  { value: 'yellow', label: '黄色' },
-  { value: 'blue', label: '蓝色' },
-  { value: 'green', label: '绿色' },
-  { value: 'purple', label: '紫色' },
+  { value: 'red', label: '红色组' },
+  { value: 'orange', label: '橙色组' },
+  { value: 'yellow', label: '黄色组' },
+  { value: 'green', label: '绿色组' },
+  { value: 'cyan', label: '青色组' },
+  { value: 'blue', label: '蓝色组' },
+  { value: 'purple', label: '紫色组' },
+  { value: 'pink', label: '粉色组' },
+  { value: 'gray', label: '灰色组' },
+  { value: 'brown', label: '棕色组' },
 ]
 
 const defaultColumnWidths = columns.reduce((acc, column) => {
@@ -114,6 +119,8 @@ export function ReviewTable(props: ReviewTableProps) {
   const [textEditor, setTextEditor] = useState<TextEditorState | null>(null)
   const [markerMenu, setMarkerMenu] = useState<MarkerMenuState | null>(null)
   const [rowHeights, setRowHeights] = useState<Record<string, number>>({})
+  const [selectedShotIds, setSelectedShotIds] = useState<string[]>([])
+  const [lastSelectedShotId, setLastSelectedShotId] = useState<string>()
   const [visibleColumns, setVisibleColumns] = useState<Record<ToggleColumnKey, boolean>>(() =>
     toggleColumns.reduce((acc, column) => {
       acc[column.key] = true
@@ -298,8 +305,15 @@ export function ReviewTable(props: ReviewTableProps) {
   }
 
   const setMarkerColor = async (shot: Shot, color: MarkerColor | '') => {
-    await props.onUpdateShot(shot, { marker_color: color })
+    const targets = selectedShotIds.includes(shot.id) && selectedShots.length > 1 ? selectedShots : [shot]
+    for (const target of targets) {
+      await props.onUpdateShot(target, { marker_color: color })
+    }
     setMarkerMenu(null)
+    if (targets.length > 1) {
+      setSelectedShotIds([])
+      setLastSelectedShotId(undefined)
+    }
   }
 
   const dropFile = (shot: Shot, event: DragEvent<HTMLDivElement>) => {
@@ -355,6 +369,44 @@ export function ReviewTable(props: ReviewTableProps) {
   }, [markerMenu])
 
   const markerMenuShot = markerMenu ? props.project.shots.find((shot) => shot.id === markerMenu.shotId) : undefined
+  const selectedShots = selectedShotIds
+    .map((shotId) => props.project.shots.find((shot) => shot.id === shotId))
+    .filter((shot): shot is Shot => Boolean(shot))
+
+  const selectShotForBatch = (shot: Shot, event: ReactMouseEvent<HTMLTableRowElement>) => {
+    props.onSelectShot(shot.id)
+    if (!props.canReview) return
+    if (!event.shiftKey && !event.ctrlKey && !event.metaKey) {
+      setLastSelectedShotId(shot.id)
+      return
+    }
+    event.preventDefault()
+    if (event.shiftKey && lastSelectedShotId) {
+      const start = filteredShots.findIndex((item) => item.id === lastSelectedShotId)
+      const end = filteredShots.findIndex((item) => item.id === shot.id)
+      if (start >= 0 && end >= 0) {
+        const [from, to] = start < end ? [start, end] : [end, start]
+        setSelectedShotIds(filteredShots.slice(from, to + 1).map((item) => item.id))
+      }
+    } else if (event.shiftKey) {
+      setSelectedShotIds([shot.id])
+      setLastSelectedShotId(shot.id)
+    } else {
+      setSelectedShotIds((current) => current.includes(shot.id)
+        ? current.filter((id) => id !== shot.id)
+        : [...current, shot.id])
+      setLastSelectedShotId(shot.id)
+    }
+  }
+
+  const setBatchMarkerColor = async (color: MarkerColor | '') => {
+    const targets = selectedShots
+    for (const shot of targets) {
+      await props.onUpdateShot(shot, { marker_color: color })
+    }
+    setSelectedShotIds([])
+    setLastSelectedShotId(undefined)
+  }
 
   return (
     <section className="review-section">
@@ -374,10 +426,25 @@ export function ReviewTable(props: ReviewTableProps) {
             <option value="tier_a">A 级</option>
             <option value="tier_b">B 级</option>
             <option value="tier_c">C 级</option>
-            <option value="marker_any">有颜色标记</option>
+            <option value="marker_any">有颜色组</option>
             {markerColors.map((item) => <option key={item.value} value={`marker_${item.value}`}>{item.label}</option>)}
           </select>
         </label>
+        {props.canReview && selectedShotIds.length > 0 && (
+          <div className="batch-marker-toolbar" onClick={(event) => event.stopPropagation()}>
+            <span>已选 {selectedShotIds.length} 个</span>
+            {markerColors.map((item) => (
+              <button
+                key={item.value}
+                className="marker-swatch compact"
+                style={{ '--marker-color': `var(--marker-${item.value})` } as CSSProperties}
+                title={item.label}
+                onClick={() => { void setBatchMarkerColor(item.value) }}
+              />
+            ))}
+            <button className="marker-clear-button compact" onClick={() => { void setBatchMarkerColor('') }}>清除</button>
+          </div>
+        )}
         {props.canRegeneratePrompts && (
           <button
             className="primary-button compact prompt-regenerate-button"
@@ -670,13 +737,13 @@ export function ReviewTable(props: ReviewTableProps) {
               return (
                 <Fragment key={shot.id}>
                 <tr
-                  className={`${shot.review_status === 'approved' ? 'approved-row' : ''}${markerClass(shot.marker_color)}`.trim() || undefined}
+                  className={`${shot.review_status === 'approved' ? 'approved-row' : ''}${markerClass(shot.marker_color)}${selectedShotIds.includes(shot.id) ? ' batch-selected' : ''}`.trim() || undefined}
                   style={rowHeights[shot.id] ? {
                     height: rowHeights[shot.id],
                     '--review-row-height': `${rowHeights[shot.id]}px`,
                   } as CSSProperties : undefined}
                     onContextMenu={(event) => openMarkerMenu(shot, event)}
-	                  onClick={() => props.onSelectShot(shot.id)}
+	                  onClick={(event) => selectShotForBatch(shot, event)}
 	                >
 	                  {visibleTableColumns.map((column) => renderCell(column))}
 	                </tr>

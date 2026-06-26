@@ -11,7 +11,7 @@ function nowIso() {
 }
 
 function normalizeMarkerColor(value: unknown) {
-  return ['red', 'yellow', 'blue', 'green', 'purple'].includes(String(value)) ? String(value) : ''
+  return ['red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple', 'pink', 'gray', 'brown'].includes(String(value)) ? String(value) : ''
 }
 
 function safeName(value: string, fallback = 'file') {
@@ -368,8 +368,13 @@ export async function createShot(projectId: string, input: Partial<Shot> = {}, a
   return shot
 }
 
-export async function updateShot(projectId: string, shotId: string, patch: Partial<Shot>): Promise<Shot> {
+export async function updateShot(projectId: string, shotId: string, patch: Partial<Shot>, expectedUpdatedAt?: string): Promise<Shot> {
   const shot = await readShot(projectId, shotId)
+  if (expectedUpdatedAt && expectedUpdatedAt !== shot.updated_at) {
+    const error = new Error('SHOT_CONFLICT')
+    ;(error as Error & { current?: Shot }).current = shot
+    throw error
+  }
   const normalizedPatch: Partial<Shot> = {
     ...patch,
     ...(patch.marker_color !== undefined ? { marker_color: normalizeMarkerColor(patch.marker_color) } : {}),

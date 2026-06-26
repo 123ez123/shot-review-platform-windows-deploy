@@ -9,6 +9,7 @@ import {
   updateGlobalAsset,
 } from '../services/globalAssetLibrary.js'
 import { config } from '../config.js'
+import { recordAuditEvent } from '../services/auditLog.js'
 
 const uploadMaxMb = Math.floor(config.uploadMaxBytes / 1024 / 1024)
 const allowedExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.flac'])
@@ -66,6 +67,9 @@ export async function globalAssetsRoutes(fastify: FastifyInstance) {
           user,
         }))
       }
+      for (const asset of assets) {
+        await recordAuditEvent({ user, action: 'upload', target_type: 'asset', target_id: asset.id, summary: `上传资产 ${asset.name}` })
+      }
       return reply.code(201).send({ assets })
     } catch (err) {
       const message = err instanceof Error && err.message === 'INVALID_ASSET_FILE'
@@ -84,6 +88,7 @@ export async function globalAssetsRoutes(fastify: FastifyInstance) {
     try {
       const asset = await updateGlobalAsset(request.params.id, request.body ?? {})
       if (!asset) return reply.code(404).send({ error: 'ASSET_NOT_FOUND', message: '资产不存在' })
+      await recordAuditEvent({ user, action: 'update', target_type: 'asset', target_id: asset.id, summary: `更新资产 ${asset.name}` })
       return { asset }
     } catch {
       return reply.code(400).send({ error: 'UPDATE_ASSET_FAILED', message: '分类和文件类型不匹配' })
@@ -95,6 +100,7 @@ export async function globalAssetsRoutes(fastify: FastifyInstance) {
     if (!user) return reply
     const deleted = await deleteGlobalAsset(request.params.id)
     if (!deleted) return reply.code(404).send({ error: 'ASSET_NOT_FOUND', message: '资产不存在' })
+    await recordAuditEvent({ user, action: 'delete', target_type: 'asset', target_id: deleted.id, summary: `删除资产 ${deleted.name}` })
     return { ok: true }
   })
 

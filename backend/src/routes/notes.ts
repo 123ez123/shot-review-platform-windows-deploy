@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { requireRole, requireUser } from '../services/authStore.js'
 import { createNote, getNote, listNotes, saveNoteImage, softDeleteNote, updateNote } from '../services/noteLibrary.js'
+import { recordAuditEvent } from '../services/auditLog.js'
 
 export async function notesRoutes(fastify: FastifyInstance) {
   fastify.get<{ Querystring: { category?: string; q?: string } }>('/notes', async (request, reply) => {
@@ -24,6 +25,7 @@ export async function notesRoutes(fastify: FastifyInstance) {
       return reply.code(403).send({ error: 'FORBIDDEN', message: '只有管理员可以编辑学习资料' })
     }
     const note = await createNote({ ...request.body, user })
+    await recordAuditEvent({ user, action: 'create', target_type: 'note', target_id: note.id, summary: `新增资料 ${note.title}` })
     return reply.code(201).send({ note })
   })
 
@@ -40,6 +42,7 @@ export async function notesRoutes(fastify: FastifyInstance) {
     }
     const note = await updateNote(request.params.id, { ...request.body, user })
     if (!note) return reply.code(404).send({ error: 'NOTE_NOT_FOUND', message: '资料不存在' })
+    await recordAuditEvent({ user, action: 'update', target_type: 'note', target_id: note.id, summary: `更新资料 ${note.title}` })
     return { note }
   })
 
@@ -53,6 +56,7 @@ export async function notesRoutes(fastify: FastifyInstance) {
     }
     const note = await softDeleteNote(request.params.id, user)
     if (!note) return reply.code(404).send({ error: 'NOTE_NOT_FOUND', message: '资料不存在' })
+    await recordAuditEvent({ user, action: 'delete', target_type: 'note', target_id: note.id, summary: `删除资料 ${note.title}` })
     return { ok: true }
   })
 
