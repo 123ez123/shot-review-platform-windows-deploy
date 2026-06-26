@@ -14,6 +14,7 @@ interface ShotPatchBody {
   review_status?: ReviewStatus
   approved_versions?: number[]
   tier?: 'S' | 'A' | 'B' | 'C'
+  marker_color?: string
   custom_cells?: Record<string, string>
 }
 

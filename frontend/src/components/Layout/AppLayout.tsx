@@ -35,6 +35,7 @@ export function AppLayout() {
   const [promptSavedText, setPromptSavedText] = useState('')
   const canViewPrompts = userQuery.data?.role === 'admin' || userQuery.data?.can_view_system_prompts
   const canEditPrompts = userQuery.data?.role === 'admin' || userQuery.data?.can_edit_system_prompts
+  const currentProjectId = location.pathname.match(/\/projects\/([^/]+)\//)?.[1]
 
   const promptsQuery = useQuery({
     queryKey: ['script-analyze-prompt'],
@@ -148,7 +149,7 @@ export function AppLayout() {
       </main>
 
       {assetLibraryOpen && (
-        <GlobalAssetLibrary role={userQuery.data?.role} onClose={() => setAssetLibraryOpen(false)} />
+        <GlobalAssetLibrary role={userQuery.data?.role} currentProjectId={currentProjectId} onClose={() => setAssetLibraryOpen(false)} />
       )}
 
       {noteLibraryOpen && (

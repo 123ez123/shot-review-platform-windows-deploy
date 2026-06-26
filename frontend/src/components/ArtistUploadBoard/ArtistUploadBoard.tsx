@@ -20,9 +20,20 @@ const statusText: Record<Shot['review_status'], string> = {
 }
 
 type UploadFilter = 'todo' | 'not_uploaded' | 'changes_requested' | 'submitted' | 'approved' | 'all'
+type MarkerColor = 'red' | 'yellow' | 'blue' | 'green' | 'purple'
+
+const markerColors: MarkerColor[] = ['red', 'yellow', 'blue', 'green', 'purple']
 
 function formatPromptForReading(value: string) {
   return value.replace(/\s*【/g, '\n【').trim()
+}
+
+function markerClass(color?: string) {
+  return markerColors.includes(color as MarkerColor) ? ` marker-${color}` : ''
+}
+
+function hasMarkerColor(color?: string) {
+  return markerColors.includes(color as MarkerColor)
 }
 
 export function ArtistUploadBoard(props: ArtistUploadBoardProps) {
@@ -119,12 +130,13 @@ export function ArtistUploadBoard(props: ArtistUploadBoardProps) {
             <article
               key={shot.id}
               ref={(node) => { shotRefs.current[shot.id] = node }}
-              className={`artist-shot-card${isExpanded ? ' expanded' : ''}${shot.review_status === 'approved' ? ' approved' : ''}`}
+              className={`artist-shot-card${isExpanded ? ' expanded' : ''}${shot.review_status === 'approved' ? ' approved' : ''}${markerClass(shot.marker_color)}`}
             >
               <button
                 className="artist-shot-summary"
                 onClick={() => setExpandedShotId((current) => current === shot.id ? undefined : shot.id)}
               >
+                {hasMarkerColor(shot.marker_color) && <span className={`marker-dot readonly has-marker marker-${shot.marker_color}`} title="颜色标记" />}
                 <span className="artist-shot-code">{shot.shot_code}</span>
                 <span className="artist-shot-scene">{shot.script_text || '未填写剧本'}</span>
                 <span className={`status-pill ${shot.review_status}`}>{statusText[shot.review_status]}</span>

@@ -5,6 +5,10 @@ import { useImageDragAsset } from '../../hooks/useImageDragAsset'
 export interface PreviewImageItem {
   src: string
   title: string
+  shotCode?: string
+  versionLabel?: string
+  scriptText?: string
+  description?: string
 }
 
 interface ImagePreviewProps {
@@ -30,6 +34,8 @@ function filenameFromUrl(url: string): string {
 
 export function ImagePreview({ src, title, items = [], index = 0, name, mime = '', onNavigate, onClose }: ImagePreviewProps) {
   const canNavigate = items.length > 1 && onNavigate
+  const currentItem = items[index]
+  const hasContext = Boolean(currentItem?.scriptText || currentItem?.description)
   const go = (offset: number) => {
     if (!canNavigate) return
     onNavigate((index + offset + items.length) % items.length)
@@ -56,7 +62,7 @@ export function ImagePreview({ src, title, items = [], index = 0, name, mime = '
   return (
     <div className="preview-backdrop" onClick={onClose}>
       <div
-        className={fullscreen ? 'preview-dialog fullscreen' : 'preview-dialog'}
+        className={`${fullscreen ? 'preview-dialog fullscreen' : 'preview-dialog'}${hasContext ? ' with-context' : ''}`}
         onClick={(event) => event.stopPropagation()}
         onDoubleClick={(event) => { event.stopPropagation(); setFullscreen((current) => !current) }}
       >
@@ -74,15 +80,39 @@ export function ImagePreview({ src, title, items = [], index = 0, name, mime = '
             <ChevronLeft size={24} />
           </button>
         )}
-        <img
-          src={src}
-          alt=""
-          draggable
-          onDragStart={drag.onDragStart}
-          onPointerEnter={drag.onPointerEnter}
-          onPointerDown={drag.onPointerDown}
-          onDoubleClick={(event) => { event.stopPropagation(); setFullscreen((current) => !current) }}
-        />
+        <div className="preview-body">
+          <div className="preview-image-stage">
+            <img
+              src={src}
+              alt=""
+              draggable
+              onDragStart={drag.onDragStart}
+              onPointerEnter={drag.onPointerEnter}
+              onPointerDown={drag.onPointerDown}
+              onDoubleClick={(event) => { event.stopPropagation(); setFullscreen((current) => !current) }}
+            />
+          </div>
+          {hasContext && (
+            <aside className="preview-context-panel">
+              <div className="preview-context-kicker">
+                <span>{currentItem?.shotCode ?? title}</span>
+                {currentItem?.versionLabel && <small>{currentItem.versionLabel}</small>}
+              </div>
+              {currentItem?.scriptText && (
+                <section>
+                  <h3>剧本内容</h3>
+                  <p>{currentItem.scriptText}</p>
+                </section>
+              )}
+              {currentItem?.description && (
+                <section>
+                  <h3>镜头内容</h3>
+                  <p>{currentItem.description}</p>
+                </section>
+              )}
+            </aside>
+          )}
+        </div>
         {canNavigate && (
           <button className="preview-nav-button next" onClick={() => go(1)} title="下一张">
             <ChevronRight size={24} />

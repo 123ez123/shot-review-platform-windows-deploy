@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { DatabaseBackup, FileText, MessageSquareText, TableProperties, UploadCloud } from 'lucide-react'
+import { Clapperboard, DatabaseBackup, FileText, MessageSquareText, TableProperties, UploadCloud } from 'lucide-react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import {
   approveShotVersion,
@@ -17,6 +17,7 @@ import {
   unapproveShotVersion,
   updateShot,
   uploadShotImage,
+  mediaUrl,
 } from '../api'
 import { ImagePreview } from '../components/ImagePreview/ImagePreview'
 import type { PreviewImageItem } from '../components/ImagePreview/ImagePreview'
@@ -27,6 +28,85 @@ import { useUiStore } from '../stores/uiStore'
 import type { CustomColumn, Shot } from '../types'
 
 type WorkspaceTab = 'review' | 'upload' | 'prompt'
+
+const productionStages = ['制作分镜', '审核修改', '生成视频', '剪辑输出']
+
+function isEditingElementActive() {
+  const active = document.activeElement
+  return active instanceof HTMLElement && Boolean(active.closest('input, textarea, select, [contenteditable="true"]'))
+}
+
+function buildStoryboardPreviewItems(projectId: string, shots: Shot[]): PreviewImageItem[] {
+  return shots.flatMap((shot) => {
+    const approvedNumbers = shot.approved_versions?.length
+      ? shot.approved_versions
+      : shot.approved_version
+        ? [shot.approved_version]
+        : []
+    const approvedVersions = approvedNumbers
+      .map((versionNumber) => shot.versions.find((version) => version.version === versionNumber))
+      .filter((version): version is Shot['versions'][number] => Boolean(version))
+    const versions = approvedVersions.length
+      ? approvedVersions
+      : shot.versions.length
+        ? [shot.versions[shot.versions.length - 1]]
+        : []
+
+    return versions.map((version) => ({
+      src: mediaUrl(projectId, shot.id, version.filename),
+      title: `${shot.shot_code} ${approvedVersions.length ? '确认版' : '候选版'} v${version.version}`,
+      shotCode: shot.shot_code,
+      versionLabel: `${approvedVersions.length ? '确认版' : '候选版'} v${version.version}`,
+      scriptText: shot.script_text,
+      description: shot.description,
+    }))
+  })
+}
+
+function isWorkday(date: Date) {
+  const day = date.getDay()
+  return day !== 0 && day !== 6
+}
+
+function startOfDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
+}
+
+function countWorkdays(start: Date, end: Date) {
+  const cursor = startOfDay(start)
+  const last = startOfDay(end)
+  let count = 0
+  while (cursor <= last) {
+    if (isWorkday(cursor)) count += 1
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return count
+}
+
+function productionReminder(project?: { script_split_at?: string; shots: Shot[] }) {
+  const fallback = project?.shots[0]?.created_at
+  const source = project?.script_split_at || fallback
+  if (!source) return null
+  const start = new Date(source)
+  if (Number.isNaN(start.getTime())) return null
+  const today = new Date()
+  const elapsed = countWorkdays(start, today)
+  const dayIndex = Math.max(1, elapsed)
+  const stage = productionStages[Math.min(dayIndex, productionStages.length) - 1]
+  if (!isWorkday(today)) {
+    return { tone: 'paused', text: `暂停 · ${stage}` }
+  }
+  if (dayIndex > productionStages.length) {
+    return { tone: 'late', text: `已超期 ${dayIndex - productionStages.length} 天` }
+  }
+  const remaining = productionStages.length - dayIndex
+  return {
+    tone: dayIndex === productionStages.length ? 'due' : 'normal',
+    text: dayIndex === productionStages.length
+      ? `第 ${dayIndex} 天 · ${stage} · 今日截止`
+      : `第 ${dayIndex} 天 · ${stage} · 余 ${remaining} 天`,
+  }
+}
 
 export function ProjectWorkspacePage() {
   const { projectId = '' } = useParams()
@@ -42,7 +122,13 @@ export function ProjectWorkspacePage() {
   const didApplyArtistDefault = useRef(false)
   const selectedShotId = useUiStore((state) => state.selectedShotId)
   const setSelectedShotId = useUiStore((state) => state.setSelectedShotId)
-  const project = useQuery({ queryKey: ['project', projectId], queryFn: () => getProject(projectId), enabled: Boolean(projectId) })
+  const project = useQuery({
+    queryKey: ['project', projectId],
+    queryFn: () => getProject(projectId),
+    enabled: Boolean(projectId),
+    refetchInterval: () => isEditingElementActive() ? false : 4000,
+    refetchIntervalInBackground: true,
+  })
   const promptGrids = useQuery({
     queryKey: ['prompt-grids', projectId, project.data?.updated_at],
     queryFn: () => getPromptGrids(projectId),
@@ -141,6 +227,17 @@ export function ProjectWorkspacePage() {
     return shots.find((shot) => shot.id === selectedShotId) ?? shots[0]
   }, [project.data?.shots, selectedShotId])
 
+  const openStoryboardPreview = () => {
+    if (!project.data) return
+    const items = buildStoryboardPreviewItems(project.data.id, project.data.shots)
+    if (!items.length) {
+      window.alert('当前还没有可以串联查看的分镜图片。')
+      return
+    }
+    setPreview({ src: items[0].src, title: items[0].title, items, index: 0 })
+  }
+  const reminder = productionReminder(project.data)
+
   if (project.isLoading) return <div className="empty-state">加载项目中</div>
   if (!project.data) return <div className="empty-state">项目不存在</div>
 
@@ -170,7 +267,21 @@ export function ProjectWorkspacePage() {
           <h1>{project.data.title}</h1>
           <span>{project.data.shots.length} 镜头</span>
         </div>
+        {reminder && (
+          <span className={`production-reminder ${reminder.tone}`}>
+            <span />
+            {reminder.text}
+          </span>
+        )}
         <div className="actions">
+          <button
+            className="storyboard-action-button"
+            onClick={openStoryboardPreview}
+            title="按镜头顺序串联查看确认版；没有确认版时使用最后一个候选版"
+          >
+            <Clapperboard size={16} />
+            串联看
+          </button>
           {user.data?.role === 'admin' && (
             <button className="secondary-button" onClick={() => setBackupOpen((open) => !open)}>
               <DatabaseBackup size={16} />

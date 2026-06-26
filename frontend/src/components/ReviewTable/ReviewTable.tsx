@@ -49,7 +49,8 @@ const columns = [
 
 type ColumnKey = typeof columns[number]['key']
 type ColumnWidths = Record<ColumnKey, number>
-type ReviewFilter = 'all' | ReviewStatus | 'not_uploaded' | 'tier_s' | 'tier_a' | 'tier_b' | 'tier_c'
+type MarkerColor = 'red' | 'yellow' | 'blue' | 'green' | 'purple'
+type ReviewFilter = 'all' | ReviewStatus | 'not_uploaded' | 'tier_s' | 'tier_a' | 'tier_b' | 'tier_c' | 'marker_any' | `marker_${MarkerColor}`
 type LongTextField = 'script_text' | 'description' | 'prompt' | 'director_note'
 type ToggleColumnKey = Exclude<ColumnKey, 'actions'>
 type TableColumn =
@@ -62,6 +63,20 @@ interface TextEditorState {
   title: string
   draft: string
 }
+
+interface MarkerMenuState {
+  shotId: string
+  x: number
+  y: number
+}
+
+const markerColors: Array<{ value: MarkerColor; label: string }> = [
+  { value: 'red', label: '红色' },
+  { value: 'yellow', label: '黄色' },
+  { value: 'blue', label: '蓝色' },
+  { value: 'green', label: '绿色' },
+  { value: 'purple', label: '紫色' },
+]
 
 const defaultColumnWidths = columns.reduce((acc, column) => {
   acc[column.key] = column.width
@@ -83,11 +98,21 @@ function textareaRows(value: string, minRows = 2, maxRows = 5) {
   return Math.min(maxRows, Math.max(minRows, lineCount))
 }
 
+function isEditableContextTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false
+  return Boolean(target.closest('input, textarea, select, button, a, label, img, video, [contenteditable="true"]'))
+}
+
+function markerClass(color?: string) {
+  return markerColors.some((item) => item.value === color) ? ` marker-${color}` : ''
+}
+
 export function ReviewTable(props: ReviewTableProps) {
   const [dragShotId, setDragShotId] = useState<string>()
   const [columnWidths, setColumnWidths] = useState<ColumnWidths>(defaultColumnWidths)
   const [filter, setFilter] = useState<ReviewFilter>('all')
   const [textEditor, setTextEditor] = useState<TextEditorState | null>(null)
+  const [markerMenu, setMarkerMenu] = useState<MarkerMenuState | null>(null)
   const [rowHeights, setRowHeights] = useState<Record<string, number>>({})
   const [visibleColumns, setVisibleColumns] = useState<Record<ToggleColumnKey, boolean>>(() =>
     toggleColumns.reduce((acc, column) => {
@@ -97,6 +122,7 @@ export function ReviewTable(props: ReviewTableProps) {
   )
   const [visibleCustomColumns, setVisibleCustomColumns] = useState<Record<string, boolean>>({})
   const tableWrapRef = useRef<HTMLDivElement>(null)
+  const scrollProxyRef = useRef<HTMLDivElement>(null)
   const dragDepthRef = useRef<Record<string, number>>({})
   const customColumns = props.project.custom_columns ?? []
   const allColumns = useMemo<TableColumn[]>(() => {
@@ -126,6 +152,8 @@ export function ReviewTable(props: ReviewTableProps) {
     if (filter === 'all') return props.project.shots
     if (filter === 'not_uploaded') return props.project.shots.filter((shot) => shot.versions.length === 0)
     if (filter.startsWith('tier_')) return props.project.shots.filter((shot) => shot.tier?.toLowerCase() === filter.slice(-1))
+    if (filter === 'marker_any') return props.project.shots.filter((shot) => Boolean(shot.marker_color))
+    if (filter.startsWith('marker_')) return props.project.shots.filter((shot) => shot.marker_color === filter.replace('marker_', ''))
     return props.project.shots.filter((shot) => shot.review_status === filter)
   }, [filter, props.project.shots])
   const visibleTableColumns = useMemo(() => allColumns.filter((column) =>
@@ -154,6 +182,17 @@ export function ReviewTable(props: ReviewTableProps) {
     const wrap = tableWrapRef.current
     if (!wrap) return
     wrap.scrollBy({ left: direction === 'left' ? -420 : 420, behavior: 'smooth' })
+  }
+
+  const syncHorizontalScroll = (source: 'table' | 'proxy') => {
+    const tableWrap = tableWrapRef.current
+    const proxy = scrollProxyRef.current
+    if (!tableWrap || !proxy) return
+    if (source === 'table') {
+      if (proxy.scrollLeft !== tableWrap.scrollLeft) proxy.scrollLeft = tableWrap.scrollLeft
+      return
+    }
+    if (tableWrap.scrollLeft !== proxy.scrollLeft) tableWrap.scrollLeft = proxy.scrollLeft
   }
 
   const toggleColumn = (columnKey: ToggleColumnKey) => {
@@ -250,6 +289,19 @@ export function ReviewTable(props: ReviewTableProps) {
     event.target.value = ''
   }
 
+  const openMarkerMenu = (shot: Shot, event: ReactMouseEvent<HTMLElement>) => {
+    if (!props.canReview || isEditableContextTarget(event.target)) return
+    event.preventDefault()
+    event.stopPropagation()
+    setMarkerMenu({ shotId: shot.id, x: event.clientX, y: event.clientY })
+    props.onSelectShot(shot.id)
+  }
+
+  const setMarkerColor = async (shot: Shot, color: MarkerColor | '') => {
+    await props.onUpdateShot(shot, { marker_color: color })
+    setMarkerMenu(null)
+  }
+
   const dropFile = (shot: Shot, event: DragEvent<HTMLDivElement>) => {
     event.preventDefault()
     dragDepthRef.current[shot.id] = 0
@@ -291,6 +343,19 @@ export function ReviewTable(props: ReviewTableProps) {
     })
   }, [customColumns])
 
+  useEffect(() => {
+    if (!markerMenu) return
+    const close = () => setMarkerMenu(null)
+    window.addEventListener('click', close)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [markerMenu])
+
+  const markerMenuShot = markerMenu ? props.project.shots.find((shot) => shot.id === markerMenu.shotId) : undefined
+
   return (
     <section className="review-section">
       <div className="review-compact-toolbar">
@@ -309,6 +374,8 @@ export function ReviewTable(props: ReviewTableProps) {
             <option value="tier_a">A 级</option>
             <option value="tier_b">B 级</option>
             <option value="tier_c">C 级</option>
+            <option value="marker_any">有颜色标记</option>
+            {markerColors.map((item) => <option key={item.value} value={`marker_${item.value}`}>{item.label}</option>)}
           </select>
         </label>
         {props.canRegeneratePrompts && (
@@ -367,7 +434,7 @@ export function ReviewTable(props: ReviewTableProps) {
           })}
         </div>
       </div>
-      <div className="review-table-wrap" ref={tableWrapRef}>
+      <div className="review-table-wrap" ref={tableWrapRef} onScroll={() => syncHorizontalScroll('table')}>
         <table className="review-table" style={{ width: tableWidth, minWidth: tableWidth }}>
           <colgroup>
             {visibleTableColumns.map((column) => (
@@ -430,17 +497,24 @@ export function ReviewTable(props: ReviewTableProps) {
                   case 'shot':
                     return (
                       <td key={column.key}>
-                        <TierBadge
-                          tier={shot.tier}
-                          editable={props.canReview}
-                          onChange={(next) => props.onUpdateShot(shot, { tier: next })}
-                        >
-                          <EditableCell
-                            value={shot.shot_code}
-                            disabled={!props.canReview}
-                            onCommit={(value) => props.onUpdateShot(shot, { shot_code: value })}
+                        <span className="shot-code-stack">
+                          <MarkerDot
+                            color={shot.marker_color}
+                            editable={props.canReview}
+                            onOpen={(event) => openMarkerMenu(shot, event)}
                           />
-                        </TierBadge>
+                          <TierBadge
+                            tier={shot.tier}
+                            editable={props.canReview}
+                            onChange={(next) => props.onUpdateShot(shot, { tier: next })}
+                          >
+                            <EditableCell
+                              value={shot.shot_code}
+                              disabled={!props.canReview}
+                              onCommit={(value) => props.onUpdateShot(shot, { shot_code: value })}
+                            />
+                          </TierBadge>
+                        </span>
                       </td>
                     )
                   case 'scene':
@@ -596,11 +670,12 @@ export function ReviewTable(props: ReviewTableProps) {
               return (
                 <Fragment key={shot.id}>
                 <tr
-                  className={shot.review_status === 'approved' ? 'approved-row' : undefined}
+                  className={`${shot.review_status === 'approved' ? 'approved-row' : ''}${markerClass(shot.marker_color)}`.trim() || undefined}
                   style={rowHeights[shot.id] ? {
                     height: rowHeights[shot.id],
                     '--review-row-height': `${rowHeights[shot.id]}px`,
                   } as CSSProperties : undefined}
+                    onContextMenu={(event) => openMarkerMenu(shot, event)}
 	                  onClick={() => props.onSelectShot(shot.id)}
 	                >
 	                  {visibleTableColumns.map((column) => renderCell(column))}
@@ -639,6 +714,14 @@ export function ReviewTable(props: ReviewTableProps) {
           </tbody>
         </table>
       </div>
+      <div
+        className="review-scrollbar-wrap"
+        ref={scrollProxyRef}
+        onScroll={() => syncHorizontalScroll('proxy')}
+        aria-label="审核表格横向滚动条"
+      >
+        <div className="review-scrollbar-spacer" style={{ width: tableWidth }} />
+      </div>
       {textEditor && (
         <TextEditorDrawer
           title={textEditor.title}
@@ -652,7 +735,51 @@ export function ReviewTable(props: ReviewTableProps) {
           onSave={saveTextEditor}
         />
       )}
+      {markerMenu && markerMenuShot && (
+        <div
+          className="marker-menu"
+          style={{ left: markerMenu.x, top: markerMenu.y } as CSSProperties}
+          onClick={(event) => event.stopPropagation()}
+          onContextMenu={(event) => event.preventDefault()}
+        >
+          <div className="marker-menu-title">颜色标记</div>
+          <div className="marker-menu-colors">
+            {markerColors.map((item) => (
+              <button
+                key={item.value}
+                className={markerMenuShot.marker_color === item.value ? 'marker-swatch active' : 'marker-swatch'}
+                style={{ '--marker-color': `var(--marker-${item.value})` } as CSSProperties}
+                title={item.label}
+                onClick={() => { void setMarkerColor(markerMenuShot, item.value) }}
+              />
+            ))}
+          </div>
+          <button className="marker-clear-button" onClick={() => { void setMarkerColor(markerMenuShot, '') }}>
+            清除颜色
+          </button>
+        </div>
+      )}
     </section>
+  )
+}
+
+function MarkerDot({ color, editable, onOpen }: {
+  color?: string
+  editable: boolean
+  onOpen: (event: ReactMouseEvent<HTMLButtonElement>) => void
+}) {
+  const hasColor = markerColors.some((item) => item.value === color)
+  return (
+    <button
+      type="button"
+      className={`marker-dot${hasColor ? ` has-marker marker-${color}` : ''}${editable ? ' editable' : ''}`}
+      title={hasColor ? '颜色标记' : editable ? '设置颜色标记' : '无颜色标记'}
+      onClick={(event) => {
+        if (!editable) return
+        onOpen(event)
+      }}
+      aria-label="颜色标记"
+    />
   )
 }
 

@@ -22,7 +22,8 @@ export interface AssetMention {
 
 export type GlobalAssetCategory = 'character' | 'scene' | 'prop' | 'reference' | 'ratio' | 'audio'
 
-export type KnowledgeNoteCategory = 'prompt' | 'character' | 'requirement' | 'style' | 'workflow' | 'other'
+export type KnowledgeNoteCategory = 'prompt' | 'character' | 'requirement' | 'style' | 'workflow' | 'learning' | 'other'
+export type KnowledgeNoteLinkKind = 'article' | 'video' | 'sample' | 'official' | 'tool'
 
 export interface KnowledgeNoteTextBlock {
   id: string
@@ -42,7 +43,16 @@ export interface KnowledgeNoteImageBlock {
   caption: string
 }
 
-export type KnowledgeNoteBlock = KnowledgeNoteTextBlock | KnowledgeNoteImageBlock
+export interface KnowledgeNoteLinkBlock {
+  id: string
+  type: 'link'
+  kind: KnowledgeNoteLinkKind
+  title: string
+  url: string
+  description: string
+}
+
+export type KnowledgeNoteBlock = KnowledgeNoteTextBlock | KnowledgeNoteImageBlock | KnowledgeNoteLinkBlock
 
 export interface KnowledgeNote {
   id: string
@@ -121,6 +131,8 @@ export interface Shot {
   beat_id?: number
   // 制作等级（AI 自动判定）
   tier?: 'S' | 'A' | 'B' | 'C'
+  // 协作颜色标记：只保存颜色值，不绑定固定业务含义。
+  marker_color?: string
   // 自定义备注列的单元格内容：key 是项目里的 custom_columns.id。
   custom_cells?: Record<string, string>
 }
@@ -152,6 +164,7 @@ export interface ProjectDetail {
   script: string
   worldview: string
   shot_order: string[]
+  script_split_at?: string
   shots: Shot[]
   // 保存每组多宫格的 AI 润色最终稿。
   prompt_grid_prompts?: Record<string, { prompt: string; updated_at: string }>

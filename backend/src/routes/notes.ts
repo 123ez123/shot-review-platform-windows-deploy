@@ -20,6 +20,9 @@ export async function notesRoutes(fastify: FastifyInstance) {
   fastify.post<{ Body: { title?: string; category?: string; tags?: string | string[]; blocks?: unknown } }>('/notes', async (request, reply) => {
     const user = requireUser(request, reply)
     if (!user) return reply
+    if (request.body.category === 'learning' && user.role !== 'admin') {
+      return reply.code(403).send({ error: 'FORBIDDEN', message: '只有管理员可以编辑学习资料' })
+    }
     const note = await createNote({ ...request.body, user })
     return reply.code(201).send({ note })
   })
@@ -30,6 +33,11 @@ export async function notesRoutes(fastify: FastifyInstance) {
   }>('/notes/:id', async (request, reply) => {
     const user = requireUser(request, reply)
     if (!user) return reply
+    const current = await getNote(request.params.id)
+    if (!current) return reply.code(404).send({ error: 'NOTE_NOT_FOUND', message: '资料不存在' })
+    if ((current.category === 'learning' || request.body.category === 'learning') && user.role !== 'admin') {
+      return reply.code(403).send({ error: 'FORBIDDEN', message: '只有管理员可以编辑学习资料' })
+    }
     const note = await updateNote(request.params.id, { ...request.body, user })
     if (!note) return reply.code(404).send({ error: 'NOTE_NOT_FOUND', message: '资料不存在' })
     return { note }
@@ -38,6 +46,11 @@ export async function notesRoutes(fastify: FastifyInstance) {
   fastify.delete<{ Params: { id: string } }>('/notes/:id', async (request, reply) => {
     const user = requireUser(request, reply)
     if (!user) return reply
+    const current = await getNote(request.params.id)
+    if (!current) return reply.code(404).send({ error: 'NOTE_NOT_FOUND', message: '资料不存在' })
+    if (current.category === 'learning' && user.role !== 'admin') {
+      return reply.code(403).send({ error: 'FORBIDDEN', message: '只有管理员可以删除学习资料' })
+    }
     const note = await softDeleteNote(request.params.id, user)
     if (!note) return reply.code(404).send({ error: 'NOTE_NOT_FOUND', message: '资料不存在' })
     return { ok: true }

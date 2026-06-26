@@ -10,6 +10,10 @@ function nowIso() {
   return new Date().toISOString()
 }
 
+function normalizeMarkerColor(value: unknown) {
+  return ['red', 'yellow', 'blue', 'green', 'purple'].includes(String(value)) ? String(value) : ''
+}
+
 function safeName(value: string, fallback = 'file') {
   const cleaned = value.replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^_+|_+$/g, '')
   return cleaned.slice(0, 80) || fallback
@@ -228,6 +232,7 @@ export async function readProject(projectId: string): Promise<Project> {
     script: project.script ?? '',
     worldview: project.worldview ?? '',
     shot_order: project.shot_order ?? [],
+    script_split_at: project.script_split_at,
     prompt_grid_prompts: project.prompt_grid_prompts ?? {},
     custom_columns: project.custom_columns ?? [],
   }
@@ -275,6 +280,7 @@ export async function readShot(projectId: string, shotId: string): Promise<Shot>
     prompt_dirty_at: shot.prompt_dirty_at,
     versions: shot.versions ?? [],
     approved_versions: approvedVersions,
+    marker_color: normalizeMarkerColor(shot.marker_color),
     custom_cells: shot.custom_cells ?? {},
   }
 }
@@ -313,11 +319,13 @@ export async function replaceShots(projectId: string, inputs: Array<Partial<Shot
       comedy_amplify: (input as Record<string, unknown>).comedy_amplify as boolean | undefined,
       beat_id: (input as Record<string, unknown>).beat_id as number | undefined,
       tier: (input as Record<string, unknown>).tier as 'S' | 'A' | 'B' | 'C' | undefined,
+      marker_color: normalizeMarkerColor(input.marker_color),
     }
     shotIds.push(shot.id)
     await writeShot(shot)
   }
   project.shot_order = shotIds
+  project.script_split_at = timestamp
   project.updated_at = timestamp
   await writeProject(project)
 
@@ -348,6 +356,7 @@ export async function createShot(projectId: string, input: Partial<Shot> = {}, a
     review_status: input.review_status ?? 'todo',
     versions: [],
     approved_versions: [],
+    marker_color: normalizeMarkerColor(input.marker_color),
     created_at: timestamp,
     updated_at: timestamp,
   }
@@ -361,15 +370,19 @@ export async function createShot(projectId: string, input: Partial<Shot> = {}, a
 
 export async function updateShot(projectId: string, shotId: string, patch: Partial<Shot>): Promise<Shot> {
   const shot = await readShot(projectId, shotId)
+  const normalizedPatch: Partial<Shot> = {
+    ...patch,
+    ...(patch.marker_color !== undefined ? { marker_color: normalizeMarkerColor(patch.marker_color) } : {}),
+  }
   const descriptionChanged = patch.description !== undefined && patch.description !== shot.description
   const promptChanged = patch.prompt !== undefined && patch.prompt !== shot.prompt
   const timestamp = nowIso()
   const updated: Shot = {
     ...shot,
-    ...patch,
+    ...normalizedPatch,
     id: shot.id,
     project_id: shot.project_id,
-    versions: patch.versions ?? shot.versions,
+    versions: normalizedPatch.versions ?? shot.versions,
     updated_at: timestamp,
   }
   if (descriptionChanged) {

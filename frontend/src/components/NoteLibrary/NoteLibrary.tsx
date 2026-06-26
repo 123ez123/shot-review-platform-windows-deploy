@@ -1,8 +1,8 @@
 import { ChangeEvent, Fragment, ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bold, Copy, FileText, ImagePlus, Palette, Pencil, Plus, RotateCcw, Save, Search, Trash2, Type, X } from 'lucide-react'
+import { Bold, Copy, ExternalLink, FileText, ImagePlus, Link2, Palette, Pencil, Plus, RotateCcw, Save, Search, Trash2, Type, X } from 'lucide-react'
 import { createNote, deleteNote, listNotes, updateNote, uploadNoteImage } from '../../api'
-import type { KnowledgeNote, KnowledgeNoteBlock, KnowledgeNoteCategory, KnowledgeNoteImageBlock, KnowledgeNoteTextBlock, UserRole } from '../../types'
+import type { KnowledgeNote, KnowledgeNoteBlock, KnowledgeNoteCategory, KnowledgeNoteImageBlock, KnowledgeNoteLinkBlock, KnowledgeNoteLinkKind, KnowledgeNoteTextBlock, UserRole } from '../../types'
 import { useImageDragAsset } from '../../hooks/useImageDragAsset'
 
 const categories: Array<{ value: KnowledgeNoteCategory; label: string }> = [
@@ -11,8 +11,19 @@ const categories: Array<{ value: KnowledgeNoteCategory; label: string }> = [
   { value: 'requirement', label: '制作要求' },
   { value: 'style', label: '风格参考' },
   { value: 'workflow', label: '流程规范' },
+  { value: 'learning', label: '学习' },
   { value: 'other', label: '其他' },
 ]
+
+const linkKinds: Array<{ value: KnowledgeNoteLinkKind; label: string }> = [
+  { value: 'article', label: '学习链接' },
+  { value: 'video', label: '视频教程' },
+  { value: 'sample', label: '优秀样片' },
+  { value: 'official', label: '官方文档' },
+  { value: 'tool', label: '工具/案例' },
+]
+
+const learningTags = ['提示词', '学习链接', '视频教程', '优秀样片', '静态分镜', 'Seedance2.0', '官方文档'] as const
 
 const colors = [
   { key: '红色', label: '重点', className: 'red' },
@@ -48,17 +59,24 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<DraftNote>(() => emptyDraft())
   const [copyText, setCopyText] = useState('')
-
-  const canManage = Boolean(role)
-  const canDelete = Boolean(role)
+  const [learningTag, setLearningTag] = useState<string>('all')
 
   const notesQuery = useQuery({
     queryKey: ['notes', category, keyword],
     queryFn: () => listNotes({ category: category === 'all' ? undefined : category, q: keyword }),
   })
 
-  const notes = notesQuery.data ?? []
+  const rawNotes = notesQuery.data ?? []
+  const notes = useMemo(
+    () => category === 'learning' && learningTag !== 'all'
+      ? rawNotes.filter((note) => note.tags.includes(learningTag))
+      : rawNotes,
+    [category, learningTag, rawNotes],
+  )
   const selectedNote = useMemo(() => notes.find((note) => note.id === selectedId) ?? notes[0], [notes, selectedId])
+  const canCreate = category === 'learning' ? role === 'admin' : Boolean(role)
+  const canEditSelected = selectedNote?.category === 'learning' ? role === 'admin' : Boolean(role)
+  const canDeleteSelected = canEditSelected
 
   useEffect(() => {
     if (!selectedNote && selectedId) setSelectedId(undefined)
@@ -108,7 +126,7 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
   })
 
   const beginNew = () => {
-    setDraft(emptyDraft())
+    setDraft(emptyDraft(category === 'all' ? undefined : category))
     setEditing(true)
   }
 
@@ -156,6 +174,20 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
     }))
   }
 
+  const addLinkBlock = () => {
+    setDraft((current) => ({
+      ...current,
+      blocks: [...current.blocks, {
+        id: newBlockId(),
+        type: 'link',
+        kind: 'article',
+        title: '',
+        url: '',
+        description: '',
+      }],
+    }))
+  }
+
   const applyTextFormat = (block: KnowledgeNoteTextBlock, mode: 'bold' | 'clear' | { color: string }) => {
     const textarea = textRefs.current[block.id]
     const start = textarea?.selectionStart ?? 0
@@ -182,6 +214,12 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
   }
 
   const saveDraft = () => {
+    if (draft.category === 'learning' && role !== 'admin') return
+    const invalidLink = draft.blocks.find((block) => block.type === 'link' && !isHttpUrl(block.url))
+    if (invalidLink) {
+      window.alert('链接必须以 http:// 或 https:// 开头')
+      return
+    }
     const blocks = draft.blocks.length ? draft.blocks : [{ id: newBlockId(), type: 'text' as const, format: 'rich_text_v1' as const, text: '' }]
     saveMutation.mutate({ ...draft, title: draft.title.trim() || '未命名资料', blocks })
   }
@@ -195,7 +233,7 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
             <p>常用提示词、人物设定、制作要求和风格参考都可以放在这里。</p>
           </div>
           <div className="note-library-header-actions">
-            {canManage && (
+            {canCreate && (
               <button className="primary-button" onClick={beginNew}>
                 <Plus size={16} />
                 新建资料
@@ -229,12 +267,25 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
                   <button
                     key={item.value}
                     className={category === item.value ? 'note-category active' : 'note-category'}
-                    onClick={() => setCategory(item.value)}
+                    onClick={() => {
+                      setCategory(item.value)
+                      if (item.value !== 'learning') setLearningTag('all')
+                    }}
                   >
                     {item.label}
                   </button>
                 ))}
               </div>
+              {category === 'learning' && (
+                <div className="learning-tag-list" aria-label="学习标签筛选">
+                  <button className={learningTag === 'all' ? 'learning-tag active' : 'learning-tag'} onClick={() => setLearningTag('all')}>全部</button>
+                  {learningTags.map((tag) => (
+                    <button key={tag} className={learningTag === tag ? 'learning-tag active' : 'learning-tag'} onClick={() => setLearningTag(tag)}>
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="note-list">
@@ -269,7 +320,7 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
                     onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))}
                   />
                   <select value={draft.category} onChange={(event) => setDraft((current) => ({ ...current, category: event.target.value as KnowledgeNoteCategory }))}>
-                    {categories.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                    {categories.map((item) => <option key={item.value} value={item.value} disabled={item.value === 'learning' && role !== 'admin'}>{item.label}</option>)}
                   </select>
                   <input
                     value={draft.tags}
@@ -282,7 +333,7 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
                   {draft.blocks.map((block, index) => (
                     <article key={block.id} className="note-edit-block">
                       <div className="note-block-toolbar">
-                        <span>{block.type === 'text' ? '文字块' : '图片块'} {index + 1}</span>
+                        <span>{block.type === 'text' ? '文字块' : block.type === 'image' ? '图片块' : '链接块'} {index + 1}</span>
                         {block.type === 'text' && (
                           <>
                             <button className="icon-button" title="加粗" onClick={() => applyTextFormat(block, 'bold')}><Bold size={15} /></button>
@@ -308,14 +359,16 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
                         <textarea
                           ref={(node) => { textRefs.current[block.id] = node }}
                           value={block.text}
-                          placeholder="写正文。支持 **加粗** 和 [红色: 重点文字]"
+                          placeholder={'写正文。学习资料支持 # 主标题、## 小标题、- 清单、> 重点：内容、**加粗** 和 [红色: 重点文字]'}
                           onChange={(event) => updateBlock(block.id, { text: event.target.value })}
                         />
-                      ) : (
+                      ) : block.type === 'image' ? (
                         <div className="note-image-editor">
                           <NoteImage block={block} />
                           <input value={block.caption} placeholder="图片说明" onChange={(event) => updateBlock(block.id, { caption: event.target.value })} />
                         </div>
+                      ) : (
+                        <LinkBlockEditor block={block} onChange={(patch) => updateBlock(block.id, patch)} />
                       )}
                     </article>
                   ))}
@@ -323,6 +376,7 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
 
                 <div className="note-editor-actions">
                   <button className="secondary-button" onClick={addTextBlock}><Type size={16} />添加文字</button>
+                  <button className="secondary-button" onClick={addLinkBlock}><Link2 size={16} />添加链接</button>
                   <button className="secondary-button" onClick={() => fileInputRef.current?.click()} disabled={uploadImageMutation.isPending}>
                     <ImagePlus size={16} />
                     {uploadImageMutation.isPending ? '上传中' : '添加图片'}
@@ -357,8 +411,8 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
                   <div className="note-detail-actions">
                     <button className="secondary-button" onClick={() => copyNote(selectedNote, 'text')}><Copy size={15} />复制文字</button>
                     <button className="secondary-button" onClick={() => copyNote(selectedNote, 'all')}><FileText size={15} />复制全部</button>
-                    {canManage && <button className="primary-button" onClick={() => beginEdit(selectedNote)}><Pencil size={15} />编辑</button>}
-                    {canDelete && (
+                    {canEditSelected && <button className="primary-button" onClick={() => beginEdit(selectedNote)}><Pencil size={15} />编辑</button>}
+                    {canDeleteSelected && (
                       <button
                         className="danger-button"
                         disabled={deleteMutation.isPending}
@@ -372,12 +426,14 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
 
                 <div className="note-rendered-blocks">
                   {selectedNote.blocks.map((block) => block.type === 'text' ? (
-                    <div key={block.id} className="note-rich-text">{renderRichText(block.text)}</div>
-                  ) : (
+                    <div key={block.id} className={selectedNote.category === 'learning' ? 'note-rich-text learning' : 'note-rich-text'}>{renderRichText(block.text, selectedNote.category === 'learning')}</div>
+                  ) : block.type === 'image' ? (
                     <figure key={block.id} className="note-rendered-image">
                       <NoteImage block={block} />
                       {block.caption && <figcaption>{block.caption}</figcaption>}
                     </figure>
+                  ) : (
+                    <LinkCard key={block.id} block={block} />
                   ))}
                 </div>
               </article>
@@ -394,10 +450,10 @@ export function NoteLibrary({ role, onClose }: NoteLibraryProps) {
   )
 }
 
-function emptyDraft(): DraftNote {
+function emptyDraft(category: KnowledgeNoteCategory = 'prompt'): DraftNote {
   return {
     title: '',
-    category: 'prompt',
+    category,
     tags: '',
     blocks: [{ id: newBlockId(), type: 'text', format: 'rich_text_v1', text: '' }],
   }
@@ -411,11 +467,25 @@ function categoryLabel(value: KnowledgeNoteCategory) {
   return categories.find((item) => item.value === value)?.label ?? '其他'
 }
 
+function linkKindLabel(value: KnowledgeNoteLinkKind) {
+  return linkKinds.find((item) => item.value === value)?.label ?? '学习链接'
+}
+
+function isHttpUrl(value: string) {
+  try {
+    const url = new URL(value.trim())
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 function noteToPlainText(note: KnowledgeNote, mode: 'text' | 'all') {
   const parts: string[] = []
   for (const block of note.blocks) {
     if (block.type === 'text') parts.push(stripMarkup(block.text))
-    else if (mode === 'all') parts.push(`[图片：${block.caption || block.original_name}]`)
+    else if (block.type === 'image' && mode === 'all') parts.push(`[图片：${block.caption || block.original_name}]`)
+    else if (block.type === 'link') parts.push(`${linkKindLabel(block.kind)}：${block.title}\n${block.url}${block.description ? `\n${block.description}` : ''}`)
   }
   return parts.filter(Boolean).join('\n\n')
 }
@@ -424,16 +494,58 @@ function stripMarkup(text: string) {
   return text
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\[(红色|黄色|绿色|蓝色|紫色|灰色):\s*([^\]]+)\]/g, '$2')
+    .replace(/^#{1,2}\s+/gm, '')
+    .replace(/^>\s*重点[:：]\s*/gm, '重点：')
+    .replace(/^-\s+/gm, '· ')
 }
 
-function renderRichText(text: string) {
+function renderRichText(text: string, learning = false) {
   const lines = text.split('\n')
-  return lines.map((line, lineIndex) => (
-    <Fragment key={lineIndex}>
-      {renderInline(line)}
-      {lineIndex < lines.length - 1 && <br />}
-    </Fragment>
-  ))
+  if (!learning) {
+    return lines.map((line, lineIndex) => (
+      <Fragment key={lineIndex}>
+        {renderInline(line)}
+        {lineIndex < lines.length - 1 && <br />}
+      </Fragment>
+    ))
+  }
+
+  const nodes: ReactNode[] = []
+  let listItems: string[] = []
+  const flushList = (key: string) => {
+    if (!listItems.length) return
+    const items = listItems
+    listItems = []
+    nodes.push(
+      <ul key={key} className="learning-list">
+        {items.map((item, index) => <li key={`${key}-${index}`}>{renderInline(item)}</li>)}
+      </ul>
+    )
+  }
+
+  lines.forEach((line, index) => {
+    const trimmed = line.trim()
+    if (!trimmed) {
+      flushList(`list-${index}`)
+      return
+    }
+    if (trimmed.startsWith('- ')) {
+      listItems.push(trimmed.slice(2).trim())
+      return
+    }
+    flushList(`list-${index}`)
+    if (trimmed.startsWith('# ')) {
+      nodes.push(<h1 key={index} className="learning-title">{renderInline(trimmed.slice(2).trim())}</h1>)
+    } else if (trimmed.startsWith('## ')) {
+      nodes.push(<h2 key={index} className="learning-section-title">{renderInline(trimmed.slice(3).trim())}</h2>)
+    } else if (/^>\s*重点[:：]/.test(trimmed)) {
+      nodes.push(<div key={index} className="learning-callout">{renderInline(trimmed.replace(/^>\s*重点[:：]\s*/, ''))}</div>)
+    } else {
+      nodes.push(<p key={index} className="learning-paragraph">{renderInline(trimmed)}</p>)
+    }
+  })
+  flushList('list-final')
+  return nodes
 }
 
 function renderInline(text: string) {
@@ -447,12 +559,45 @@ function renderInline(text: string) {
       nodes.push(<strong key={`${match.index}-bold`}>{match[2]}</strong>)
     } else {
       const color = colors.find((item) => item.key === match?.[3])
-      nodes.push(<span key={`${match.index}-color`} className={`note-text-color ${color?.className ?? 'gray'}`}>{match[4]}</span>)
+      const signal = match[4] === '有效' || match[4] === '无效'
+      nodes.push(<span key={`${match.index}-color`} className={`note-text-color ${color?.className ?? 'gray'}${signal ? ' note-signal-badge' : ''}`}>{match[4]}</span>)
     }
     lastIndex = pattern.lastIndex
   }
   if (lastIndex < text.length) nodes.push(text.slice(lastIndex))
   return nodes
+}
+
+function LinkBlockEditor({ block, onChange }: {
+  block: KnowledgeNoteLinkBlock
+  onChange: (patch: Partial<KnowledgeNoteBlock>) => void
+}) {
+  return (
+    <div className="note-link-editor">
+      <select value={block.kind} onChange={(event) => onChange({ kind: event.target.value as KnowledgeNoteLinkKind })}>
+        {linkKinds.map((kind) => <option key={kind.value} value={kind.value}>{kind.label}</option>)}
+      </select>
+      <input value={block.title} placeholder="链接标题" onChange={(event) => onChange({ title: event.target.value })} />
+      <input value={block.url} placeholder="https://..." onChange={(event) => onChange({ url: event.target.value })} />
+      <textarea value={block.description} placeholder="一句话说明这个链接为什么值得看" onChange={(event) => onChange({ description: event.target.value })} />
+    </div>
+  )
+}
+
+function LinkCard({ block }: { block: KnowledgeNoteLinkBlock }) {
+  return (
+    <article className={`note-link-card ${block.kind}`}>
+      <div>
+        <span className="note-link-kind">{linkKindLabel(block.kind)}</span>
+        <h3>{block.title}</h3>
+        {block.description && <p>{block.description}</p>}
+      </div>
+      <a href={block.url} target="_blank" rel="noreferrer" className="secondary-button note-link-open">
+        <ExternalLink size={15} />
+        打开链接
+      </a>
+    </article>
+  )
 }
 
 function NoteImage({ block }: { block: KnowledgeNoteImageBlock }) {
