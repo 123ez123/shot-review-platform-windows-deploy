@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build output and caches
+dist/
+.vite/
+*.tsbuildinfo
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Runtime data and private project assets
+assets/
+projects/
+logs/
+users.json
+账号密码和权限.txt
+新建文本文档.txt
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
